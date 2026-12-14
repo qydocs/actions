@@ -25,7 +25,8 @@ jobs:
       - name: Checkout Blog
         uses: actions/checkout@v5
         with:
-          path: master
+          ref: main
+          path: main
           fetch-depth: 0
 
       - name: Checkout Blog (markdown branch)
@@ -57,7 +58,7 @@ jobs:
       - name: Org files -> Markdown files
         run: |
           mv emacs.d "$HOME/.emacs.d"
-          cd master
+          cd main
           mkdir -p static
           emacs -Q --script "$HOME/.emacs.d/script/init-for-script.el"
           echo "ls -alR content" && ls -alR content
@@ -68,8 +69,8 @@ jobs:
         run: |
           mkdir -p markdown
           rsync -a --delete --exclude='.git/' --exclude='.github/' template/ markdown/
-          rsync -a --delete master/content/ markdown/content/
-          rsync -a master/static/ markdown/static/
+          rsync -a --delete main/content/ markdown/content/
+          rsync -a main/static/ markdown/static/
           echo "Markdown repository:"
           git -C markdown rev-parse --show-toplevel
 
@@ -86,7 +87,7 @@ jobs:
             BASE_URL="https://${OWNER}.github.io/${REPO_NAME}/"
           fi
           REPO_URL="https://github.com/${REPOSITORY}/"
-          TITLE=$(grep -i '^#+title:' ../master/_index.org | head -n 1 | sed 's/^[^:]*:[[:space:]]*//')
+          TITLE=$(grep -i '^#+title:' ../main/_index.org | head -n 1 | sed 's/^[^:]*:[[:space:]]*//')
           sed -i "s|{{BASE_URL}}|${BASE_URL}|g" hugo.toml
           sed -i "s|{{BOOK_REPO}}|${REPO_URL}|g" hugo.toml
           sed -i "s|{{TITLE}}|${TITLE}|g" hugo.toml
@@ -126,7 +127,7 @@ jobs:
 
       - name: Deploy GitHub Pages
         uses: peaceiris/actions-gh-pages@v4
-        if: github.ref == 'refs/heads/master'
+        if: github.ref == 'refs/heads/main'
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./markdown/public
