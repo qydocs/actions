@@ -107,6 +107,9 @@ jobs:
       - name: Setup Pages
         id: pages
         uses: actions/configure-pages@v5
+        with:
+          enablement: ${{ secrets.QYDOCS_TOKEN != '' }}
+          token: ${{ secrets.QYDOCS_TOKEN || github.token }}
 
       - name: Hugo Build
         working-directory: target
