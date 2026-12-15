@@ -37,8 +37,8 @@ jobs:
       - name: Checkout Template
         uses: actions/checkout@v5
         with:
-          repository: qydocs/template
-          path: template
+          repository: qydocs/actions
+          path: actions
           fetch-depth: 1
 
       - name: Checkout Emacs Configuration
@@ -63,7 +63,7 @@ jobs:
       - name: Sync Hugo project to target
         run: |
           mkdir -p target
-          rsync -a --delete --exclude='.git/' template/ target/
+          rsync -a --delete --exclude='.git/' actions/hugo-template/ target/
           rsync -a --delete main/content/ target/content/
           rsync -a main/static/ target/static/
 
