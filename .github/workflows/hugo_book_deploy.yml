@@ -1,4 +1,4 @@
-name: QYDocs Action
+name: Hugo Book Deploy To Local Repo
 
 on:
   workflow_call:
@@ -6,56 +6,33 @@ on:
       emacs_version:
         type: string
         default: "30.1"
-    secrets:
-      QYDOCS_TOKEN:
-        required: true
 
 permissions:
-  contents: read
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
-    env:
-      TARGET_REPO: qydocs/${{ github.repository_owner }}-${{ github.event.repository.name }}
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}
-      cancel-in-progress: false
-
     steps:
-      - name: Check Caller Allowlist
-        env:
-          CALLER_OWNER: ${{ github.repository_owner }}
-        run: |
-          case "$CALLER_OWNER" in
-            qygame|clay9)
-              echo "Authorized caller: $CALLER_OWNER"
-              ;;
-            *)
-              echo "::error::Unauthorized caller: $CALLER_OWNER"
-              exit 1
-              ;;
-          esac
-
-      - name: Ensure Target Repository
-        env:
-          GH_TOKEN: ${{ secrets.QYDOCS_TOKEN }}
-        run: |
-          if gh api "repos/$TARGET_REPO" >/dev/null 2>&1; then
-            echo "Repository already exists."
-          else
-            echo "Creating $TARGET_REPO..."
-            gh api --method POST "orgs/qydocs/repos" \
-              -f name="${TARGET_REPO#*/}" \
-              -F private=false \
-              -f description="Generated from $GITHUB_REPOSITORY"
-          fi
-
       - name: Checkout Blog
         uses: actions/checkout@v5
         with:
           path: main
           fetch-depth: 1
+
+      - name: Checkout Blog (markdown branch)
+        uses: actions/checkout@v5
+        continue-on-error: true
+        with:
+          ref: markdown
+          path: target
+          fetch-depth: 0
 
       - name: Checkout Template
         uses: actions/checkout@v5
@@ -83,24 +60,9 @@ jobs:
           mkdir -p static
           emacs -Q --script "$HOME/.emacs.d/script/init-for-script.el"
 
-      - name: Initialize Target Repository
-        env:
-          GH_TOKEN: ${{ secrets.QYDOCS_TOKEN }}
-        run: |
-          mkdir -p target
-          git -C target init -b main
-          git -C target remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${TARGET_REPO}.git"
-
-          if git -C target ls-remote --exit-code origin refs/heads/main >/dev/null 2>&1; then
-            git -C target fetch origin main
-            git -C target reset --hard FETCH_HEAD
-            echo "Existing main branch fetched."
-          else
-            echo "No main branch found. Initializing new branch."
-          fi
-
       - name: Sync Hugo project to target
         run: |
+          mkdir -p target
           rsync -a --delete --exclude='.git/' template/ target/
           rsync -a --delete main/content/ target/content/
           rsync -a main/static/ target/static/
@@ -108,21 +70,60 @@ jobs:
       - name: Generate Hugo.toml
         working-directory: target
         run: |
-          REPO_URL="https://github.com/${TARGET_REPO}/"
+          REPO_URL="https://github.com/${GITHUB_REPOSITORY}/"
           TITLE=$(grep -i '^#+title:' ../main/_index.org | head -n 1 | sed 's/^[^:]*:[[:space:]]*//')
           sed -i "s|{{BOOK_REPO}}|${REPO_URL}|g" hugo.toml
           sed -i "s|{{TITLE}}|${TITLE}|g" hugo.toml
 
       - name: Commit and Push Target
         env:
-          GH_TOKEN: ${{ secrets.QYDOCS_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         working-directory: target
         run: |
+          if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+            git init -b markdown
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
             git commit -m "${COMMIT_MESSAGE:-Update Markdown}"
-            git push origin main
+            git push "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/markdown
           fi
+
+      - name: Download Hugo Book Theme
+        working-directory: target
+        run: |
+          mkdir -p themes
+          git clone --depth 1 --branch v0.16.0 https://github.com/alex-shpak/hugo-book.git themes/hugo-book
+
+      - name: Setup Hugo
+        uses: peaceiris/actions-hugo@v3
+        with:
+          hugo-version: latest
+          extended: true
+
+      - name: Setup Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Hugo Build
+        working-directory: target
+        run: hugo --minify --buildFuture --baseURL "${{ steps.pages.outputs.base_url }}/"
+
+      - name: Upload Pages Artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: target/public
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

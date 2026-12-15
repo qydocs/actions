@@ -1,0 +1,130 @@
+name: Hugo Book Deploy To 'qydocs's repo
+
+on:
+  workflow_call:
+    inputs:
+      emacs_version:
+        type: string
+        default: "30.1"
+    secrets:
+      QYDOCS_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      TARGET_REPO: qydocs/${{ github.repository_owner }}-${{ github.event.repository.name }}
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: false
+
+    steps:
+      - name: Check Caller Allowlist
+        env:
+          CALLER_OWNER: ${{ github.repository_owner }}
+        run: |
+          case "$CALLER_OWNER" in
+            qygame|clay9)
+              echo "Authorized caller: $CALLER_OWNER"
+              ;;
+            *)
+              echo "::error::Unauthorized caller: $CALLER_OWNER"
+              exit 1
+              ;;
+          esac
+
+      - name: Ensure Target Repository
+        env:
+          GH_TOKEN: ${{ secrets.QYDOCS_TOKEN }}
+        run: |
+          if gh api "repos/$TARGET_REPO" >/dev/null 2>&1; then
+            echo "Repository already exists."
+          else
+            echo "Creating $TARGET_REPO..."
+            gh api --method POST "orgs/qydocs/repos" \
+              -f name="${TARGET_REPO#*/}" \
+              -F private=false \
+              -f description="Generated from $GITHUB_REPOSITORY"
+          fi
+
+      - name: Checkout Blog
+        uses: actions/checkout@v5
+        with:
+          path: main
+          fetch-depth: 1
+
+      - name: Checkout Template
+        uses: actions/checkout@v5
+        with:
+          repository: qydocs/template
+          path: template
+          fetch-depth: 1
+
+      - name: Checkout Emacs Configuration
+        uses: actions/checkout@v5
+        with:
+          repository: clay9/emacs.d
+          path: emacs.d
+          fetch-depth: 1
+
+      - name: Setup Emacs
+        uses: purcell/setup-emacs@master
+        with:
+          version: ${{ inputs.emacs_version }}
+
+      - name: Org files -> Markdown files
+        working-directory: main
+        run: |
+          mv "$GITHUB_WORKSPACE/emacs.d" "$HOME/.emacs.d"
+          mkdir -p static
+          emacs -Q --script "$HOME/.emacs.d/script/init-for-script.el"
+
+      - name: Initialize Target Repository
+        env:
+          GH_TOKEN: ${{ secrets.QYDOCS_TOKEN }}
+        run: |
+          mkdir -p target
+          git -C target init -b main
+          git -C target remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${TARGET_REPO}.git"
+
+          if git -C target ls-remote --exit-code origin refs/heads/main >/dev/null 2>&1; then
+            git -C target fetch origin main
+            git -C target reset --hard FETCH_HEAD
+            echo "Existing main branch fetched."
+          else
+            echo "No main branch found. Initializing new branch."
+          fi
+
+      - name: Sync Hugo project to target
+        run: |
+          rsync -a --delete --exclude='.git/' template/ target/
+          rsync -a --delete main/content/ target/content/
+          rsync -a main/static/ target/static/
+          mkdir -p target/.github/workflows
+          mv target/workflow-template.yml target/.github/workflows/
+
+      - name: Generate Hugo.toml
+        working-directory: target
+        run: |
+          REPO_URL="https://github.com/${TARGET_REPO}/"
+          TITLE=$(grep -i '^#+title:' ../main/_index.org | head -n 1 | sed 's/^[^:]*:[[:space:]]*//')
+          sed -i "s|{{BOOK_REPO}}|${REPO_URL}|g" hugo.toml
+          sed -i "s|{{TITLE}}|${TITLE}|g" hugo.toml
+
+      - name: Commit and Push Target
+        env:
+          GH_TOKEN: ${{ secrets.QYDOCS_TOKEN }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        working-directory: target
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "${COMMIT_MESSAGE:-Update Markdown}"
+            git push origin main
+          fi
