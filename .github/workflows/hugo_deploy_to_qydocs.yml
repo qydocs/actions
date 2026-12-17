@@ -9,6 +9,11 @@ on:
       docs_dir:
         type: string
         default: "docs"
+        description: Source directory containing Org files
+      target_repo:
+        type: string
+        default: ${{ github.repository_owner }}-${{ github.event.repository.name }}
+        description: Target repository in owner/repo format
     secrets:
       QYDOCS_TOKEN:
         required: true
@@ -20,7 +25,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      TARGET_REPO: qydocs/${{ github.repository_owner }}-${{ github.event.repository.name }}
+      TARGET_REPO: qydocs/${{ inputs.target_repo }}
       DOCS_DIR: main/${{ inputs.docs_dir }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}
