@@ -27,9 +27,6 @@ jobs:
     env:
       TARGET_REPO: qydocs/${{ inputs.target_repo }}
       DOCS_DIR: main/${{ inputs.docs_dir }}
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}
-      cancel-in-progress: false
 
     steps:
       - name: Checkout Blog
