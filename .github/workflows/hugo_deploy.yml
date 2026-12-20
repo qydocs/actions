@@ -3,9 +3,10 @@ name: Hugo Book Deploy To Local Repo
 on:
   workflow_call:
     inputs:
-      emacs_version:
+      hugo_theme:
         type: string
-        default: "30.1"
+        default: hugo-book
+        description: "Supported themes: hugo-book, papermod"
       exclude_dirs:
         type: string
         default: ""
@@ -19,7 +20,21 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      HUGO_THEME: ${{ inputs.hugo_theme }}
     steps:
+      - name: Validate Hugo theme
+        run: |
+          case "$HUGO_THEME" in
+            hugo-book|papermod)
+              echo "Using theme: $HUGO_THEME"
+              ;;
+            *)
+              echo "::error::Unsupported Hugo theme: $HUGO_THEME"
+              exit 1
+              ;;
+          esac
+
       - name: Checkout Blog
         uses: actions/checkout@v5
         with:
@@ -51,7 +66,7 @@ jobs:
       - name: Setup Emacs
         uses: purcell/setup-emacs@master
         with:
-          version: ${{ inputs.emacs_version }}
+          version: 30.1
 
       - name: Org files -> Markdown files
         working-directory: main
@@ -67,7 +82,7 @@ jobs:
 
           mv "$GITHUB_WORKSPACE/emacs.d" "$HOME/.emacs.d"
           mkdir -p static
-          emacs -Q --script "$HOME/.emacs.d/script/init-for-script.el"
+          emacs -Q --script "$HOME/.emacs.d/script/init-for-script.el" $HUGO_THEME
 
       - name: Sync Hugo project to target
         run: |
@@ -75,6 +90,7 @@ jobs:
           rsync -a --delete --exclude='.git/' actions/hugo-template/ target/
           rsync -a --delete main/content/ target/content/
           rsync -a main/static/ target/static/
+          mv actions/hugo-toml/${HUGO_THEME}.toml target/hugo.toml
 
       - name: Generate Hugo.toml
         working-directory: target
@@ -106,6 +122,7 @@ jobs:
         run: |
           mkdir -p themes
           git clone --depth 1 --branch v0.16.0 https://github.com/alex-shpak/hugo-book.git themes/hugo-book
+          git clone --depth 1 https://github.com/adityatelange/hugo-PaperMod.git themes/PaperMod
 
       - name: Setup Hugo
         uses: peaceiris/actions-hugo@v3

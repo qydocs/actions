@@ -3,9 +3,6 @@ name: Hugo Book Deploy To 'qydocs's repo
 on:
   workflow_call:
     inputs:
-      emacs_version:
-        type: string
-        default: "30.1"
       docs_dir:
         type: string
         default: "docs"
@@ -14,6 +11,10 @@ on:
         type: string
         default: ${{ github.repository_owner }}-${{ github.event.repository.name }}
         description: Target repository in owner/repo format
+      hugo_theme:
+        type: string
+        default: hugo-book
+        description: "Supported themes: hugo-book, papermod"
     secrets:
       QYDOCS_TOKEN:
         required: true
@@ -27,8 +28,20 @@ jobs:
     env:
       TARGET_REPO: qydocs/${{ inputs.target_repo }}
       DOCS_DIR: main/${{ inputs.docs_dir }}
-
+      HUGO_THEME: ${{ inputs.hugo_theme }}
     steps:
+      - name: Validate Hugo theme
+        run: |
+          case "$HUGO_THEME" in
+            hugo-book|papermod)
+              echo "Using theme: $HUGO_THEME"
+              ;;
+            *)
+              echo "::error::Unsupported Hugo theme: $HUGO_THEME"
+              exit 1
+              ;;
+          esac
+
       - name: Checkout Blog
         uses: actions/checkout@v5
         with:
@@ -52,14 +65,14 @@ jobs:
       - name: Setup Emacs
         uses: purcell/setup-emacs@master
         with:
-          version: ${{ inputs.emacs_version }}
+          version: 30.1
 
       - name: Org files -> Markdown files
         run: |
           mv "$GITHUB_WORKSPACE/emacs.d" "$HOME/.emacs.d"
           cd $DOCS_DIR
           mkdir -p static
-          emacs -Q --script "$HOME/.emacs.d/script/init-for-script.el"
+          emacs -Q --script "$HOME/.emacs.d/script/init-for-script.el" $HUGO_THEME
 
       - name: Ensure Target Repository
         env:
@@ -98,6 +111,7 @@ jobs:
           rsync -a $DOCS_DIR/static/ target/static/
           mkdir -p target/.github/workflows
           rsync -a --delete actions/hugo-template-workflows/ target/.github/workflows/
+          mv actions/hugo-toml/${HUGO_THEME}.toml target/hugo.toml
 
       - name: Generate Hugo.toml
         working-directory: target

@@ -1,0 +1,47 @@
+title = "{{TITLE}}"
+theme = "PaperMod"
+
+paginate = 5
+defaultContentLanguage = "zh"
+locale = "zh-cn"
+enableGitInfo = true
+
+[markup.goldmark.renderer]
+  unsafe = true
+
+[markup.highlight]
+  codeFences = true
+  style = 'manni'
+
+[menu]
+[[menu.main]]
+  name = "Archive"
+  url = "/archives/"
+  weight = 1
+
+[[menu.main]]
+  name = "Tags"
+  url = "/tags/"
+  weight = 2
+
+[[menu.main]]
+  name = "Links"
+  url = "https://qydocs.github.io/"
+  weight = 10
+
+[params]
+  env = "production"
+  author = "wcq"
+  defaultTheme = "auto"
+  disableThemeToggle = false
+
+  ShowReadingTime = true
+  ShowPostNavLinks = true
+  ShowBreadCrumbs = true
+  ShowCodeCopyButtons = true
+  ShowWordCount = true
+  comments = false
+
+  [params.homeInfoParams]
+    Title = "Hi there 👋"
+    Content = "Welcome to my blog"
